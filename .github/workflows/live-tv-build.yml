@@ -43,6 +43,9 @@ jobs:
   windows:
     name: Windows installer
     runs-on: windows-2022
+    # The app's version is also its release tag, so the publish job needs to know it.
+    outputs:
+      version_name: ${{ steps.version.outputs.value }}
     env:
       KEYSTORE_BASE64: ${{ secrets.LIVE_TV_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.LIVE_TV_KEYSTORE_PASSWORD }}
@@ -187,12 +190,19 @@ jobs:
           ) | Out-File -FilePath "local.properties" -Encoding utf8
 
       - name: Build the installer
+        id: version
         working-directory: desktop
         shell: pwsh
         run: |
+          # The build number is also the app's version. The installer's version name is
+          # 0.1.<9000 + run number>, and the release is tagged v<the same>, which is what the
+          # in-app update check compares to decide whether a newer build exists.
+          $versionName = "0.1.$((9000 + [int]$env:GITHUB_RUN_NUMBER))"
+          "value=$versionName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "This build is version $versionName."
           $args = @(
             ":composeApp:packageReleaseMsi"
-            "-Pnuvio.desktop.versionName=0.1.$((9000 + [int]$env:GITHUB_RUN_NUMBER))"
+            "-Pnuvio.desktop.versionName=$versionName"
             "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT"
             "-Pnuvio.windows.libmpv.runtimeDir=$env:MPV_RUNTIME_DIR"
             "-Pcompose.desktop.packaging.checkJdkVendor=false"
@@ -238,13 +248,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="live-tv-build-${GITHUB_RUN_NUMBER}"
+          # Tagged with the app's own version (v0.1.9024): that is the string the in-app update
+          # check compares against, so the tag and the installed app must always match.
+          tag="v${{ needs.windows.outputs.version_name }}"
           cat > notes.md <<'NOTES'
           **Windows desktop:** download `Nuvio-LiveTV-Windows.msi` and double-click it.
-          It replaces the regular Nuvio desktop app and keeps your settings. If Nuvio later offers an app update, skip it: that update doesn't include Live TV.
+          It replaces the regular Nuvio desktop app and keeps your settings. The app's own
+          "update available" check now offers only these Live TV builds.
 
           Sign in with your Nuvio account, then open the **Live TV** tab and paste your addon's manifest link.
 
           Android phones and iPhones/iPad: see the releases of dslayer6989/NuvioMobile. Android TV: see the releases of dslayer6989/NuvioTV.
           NOTES
-          gh release create "${tag}" dist/* --title "Nuvio Live TV — build ${GITHUB_RUN_NUMBER}" --notes-file notes.md --target "${GITHUB_SHA}" --latest
+          gh release create "${tag}" dist/* --title "Nuvio Live TV — ${{ needs.windows.outputs.version_name }}" --notes-file notes.md --target "${GITHUB_SHA}" --latest

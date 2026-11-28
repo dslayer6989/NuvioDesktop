@@ -1,4 +1,7 @@
-"""Adds Live TV backlog items 1, 6 and 7 to a Nuvio source tree that already has a Live TV patch applied.
+"""Adds the Live TV changes to a Nuvio source tree that already has its Live TV patch applied.
+
+Covers Live TV backlog items 1, 6 and 7, and points the desktop in-app updater at our own
+releases instead of NuvioMedia's (whose builds have no Live TV in them).
 
 Usage: python3 edit_livetv.py <root of the Nuvio checkout>
 Safe to run twice. Stops with an error message if the code it expects is not there.
@@ -12,6 +15,9 @@ FEATURES = ROOT / "composeApp/src/commonMain/kotlin/com/nuvio/app/features"
 REPO_FILE = FEATURES / "livetv/LiveTvRepository.kt"
 SEARCH_FILE = FEATURES / "settings/SettingsSearch.kt"
 STRINGS_FILE = ROOT / "composeApp/src/commonMain/composeResources/values/strings_live_tv.xml"
+DESKTOP_UPDATER_FILE = (
+    ROOT / "composeApp/src/desktopMain/kotlin/com/nuvio/app/features/updater/AppUpdaterPlatform.desktop.kt"
+)
 
 REQUIRED_STRINGS = [
     "live_tv_settings_page_title",
@@ -188,3 +194,22 @@ else:
         text = text[: last.end()] + "\n" + icon_import + text[last.end():]
     write(SEARCH_FILE, text, crlf)
     print("Edited " + SEARCH_FILE.name)
+
+# ---------------------------------------------------------------- in-app updates point at our releases
+# The updater in NuvioMedia's desktop app checks NuvioMedia's releases. Those installers are the
+# plain Nuvio app with no Live TV, so accepting that update removed Live TV. This build is
+# published by dslayer6989, so it must only ever offer dslayer6989's releases.
+# Nothing else needs changing: this flavour reads a release list rather than /releases/latest, so
+# it picks up our newest release even though its tag is not a plain Nuvio version tag.
+text, crlf = read(DESKTOP_UPDATER_FILE)
+if 'owner = "dslayer6989"' in text:
+    print("Desktop updater already points at our releases: " + DESKTOP_UPDATER_FILE.name)
+else:
+    text = replace_once(
+        text,
+        '        owner = "NuvioMedia",\n        repo = "NuvioDesktop",\n',
+        '        owner = "dslayer6989",\n        repo = "NuvioDesktop",\n',
+        "the desktop updater's release source",
+    )
+    write(DESKTOP_UPDATER_FILE, text, crlf)
+    print("Edited " + DESKTOP_UPDATER_FILE.name)
